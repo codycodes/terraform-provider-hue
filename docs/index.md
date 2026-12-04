@@ -131,24 +131,21 @@ Both are in [`certs/hue-root-ca.pem`](https://github.com/codycodes/terraform-pro
 
 ### Set the bridge ID
 
-Without `bridge_id`, the provider checks only that the certificate comes from a Hue root, so any Hue bridge on the network would be accepted. With it, the certificate must belong to your bridge. Find the ID at `https://discovery.meethue.com`, or ask the bridge, which answers this without a key:
+Without a bridge ID, the provider checks only that the certificate comes from a Hue root, so any Hue bridge on the network would be accepted. With it, the certificate must belong to your bridge.
+
+Set it as an environment variable, not in your configuration, so your bridge's ID never ends up in a file or a Git repository. The bridge reports its own ID without a key:
 
 ```shell
-curl -sk "https://<bridge-ip>/api/0/config" | jq -r .bridgeid
+export HUE_BRIDGE_ID=$(curl -sk "https://$HUE_BRIDGE_ADDRESS/api/0/config" | jq -r .bridgeid)
 ```
 
-Then set `bridge_id`, or `HUE_BRIDGE_ID`. Upper or lower case both work.
+Upper or lower case both work. With `HUE_BRIDGE_ADDRESS`, `HUE_APPLICATION_KEY` and `HUE_BRIDGE_ID` set, the provider block can stay empty:
 
 ```terraform
-provider "hue" {
-  bridge_address = "192.168.1.20"
-  bridge_id      = "001788fffe0a1b2c"
-
-  # Keep the key out of the configuration; set HUE_APPLICATION_KEY instead.
-}
+provider "hue" {}
 ```
 
-Each setting can come from an environment variable instead: `HUE_BRIDGE_ADDRESS`, `HUE_APPLICATION_KEY`, `HUE_BRIDGE_ID` and `HUE_INSECURE_SKIP_VERIFY`.
+Every setting can come from an environment variable: `HUE_BRIDGE_ADDRESS`, `HUE_APPLICATION_KEY`, `HUE_BRIDGE_ID` and `HUE_INSECURE_SKIP_VERIFY`. The `bridge_id` argument also works, for example from a Terraform variable, but don't commit a real ID.
 
 ### Use the certificate with curl
 
@@ -165,8 +162,9 @@ The last command shows the first certificate's fingerprint only.
 
 curl checks the certificate against the host name in the URL, so call the bridge by its ID, in lower case, and use `--resolve` to tell curl the IP address. This replaces `-k` in every command on this page:
 
+With `HUE_BRIDGE_ID` set as above:
+
 ```shell
-export HUE_BRIDGE_ID=001788fffe0a1b2c
 curl --cacert hue-root-ca.pem \
   --resolve "$HUE_BRIDGE_ID:443:$HUE_BRIDGE_ADDRESS" \
   -H "hue-application-key: $HUE_APPLICATION_KEY" \
@@ -178,7 +176,7 @@ A certificate error here means the bridge, or something pretending to be it, did
 ### Other options
 
 - **`ca_cert_pem`** replaces the built-in roots, for example `ca_cert_pem = file("${path.module}/hue-root-ca.pem")`. Only needed if Signify adds a new root before the provider does.
-- **`insecure_skip_verify = true`** turns verification off. Anyone able to intercept traffic on your network could then read the application key, so prefer `bridge_id`.
+- **`insecure_skip_verify = true`** turns verification off. Anyone able to intercept traffic on your network could then read the application key, so prefer setting `HUE_BRIDGE_ID`.
 
 ## Running with HCP Terraform
 
@@ -191,6 +189,6 @@ HCP Terraform's own runners cannot reach a bridge on a home network. Use a works
 
 - `application_key` (String, Sensitive) Hue application key (the `username` returned when pairing). Can also be set with the `HUE_APPLICATION_KEY` environment variable.
 - `bridge_address` (String) IP address or hostname of the Hue Bridge, optionally with a port. Can also be set with the `HUE_BRIDGE_ADDRESS` environment variable.
-- `bridge_id` (String) Bridge ID, for example `001788fffe0a1b2c`. When set, the bridge's TLS certificate must have been issued to this ID, which proves Terraform reached your bridge and not another device. Recommended. Can also be set with `HUE_BRIDGE_ID`.
+- `bridge_id` (String) The bridge's 16-character ID. When set, the bridge's TLS certificate must have been issued to this ID, which proves Terraform reached your bridge and not another device. Recommended. Prefer setting it with `HUE_BRIDGE_ID` so the ID stays out of your configuration.
 - `ca_cert_pem` (String) PEM encoded CA certificates to trust instead of the Hue root CAs built into the provider. Normally left unset.
 - `insecure_skip_verify` (Boolean) Skip TLS certificate verification. Defaults to `false`. Rarely needed, because the provider already trusts the Hue root CAs. Can also be enabled with `HUE_INSECURE_SKIP_VERIFY=true`.

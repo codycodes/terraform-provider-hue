@@ -60,7 +60,7 @@ func (p *hueProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 			},
 			"bridge_id": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Bridge ID, for example `001788fffe0a1b2c`. When set, the bridge's TLS certificate must have been issued to this ID, which proves Terraform reached your bridge and not another device. Recommended. Can also be set with `HUE_BRIDGE_ID`.",
+				MarkdownDescription: "The bridge's 16-character ID. When set, the bridge's TLS certificate must have been issued to this ID, which proves Terraform reached your bridge and not another device. Recommended. Prefer setting it with `HUE_BRIDGE_ID` so the ID stays out of your configuration.",
 			},
 			"ca_cert_pem": schema.StringAttribute{
 				Optional:            true,

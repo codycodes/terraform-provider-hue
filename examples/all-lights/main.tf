@@ -6,7 +6,8 @@ terraform {
   }
 }
 
-# Address and key come from HUE_BRIDGE_ADDRESS and HUE_APPLICATION_KEY.
+# Address, key and bridge ID come from HUE_BRIDGE_ADDRESS, HUE_APPLICATION_KEY
+# and HUE_BRIDGE_ID.
 provider "hue" {}
 
 data "hue_lights" "all" {}

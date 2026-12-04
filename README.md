@@ -261,14 +261,12 @@ The bridge's HTTPS certificate comes from Signify's own root CAs and is issued
 to the bridge ID, not its IP. Both Hue root CAs are built into the provider
 ([`certs/hue-root-ca.pem`](certs/hue-root-ca.pem)), so verification works with
 no certificate files. Add the bridge ID so the provider also checks it reached
-*your* bridge:
+*your* bridge. Keep it in an environment variable rather than in your
+configuration, so your bridge's ID never lands in Git. The bridge reports it
+without a key:
 
 ```sh
-curl -sk "https://$HUE_BRIDGE_ADDRESS/api/0/config" | jq -r .bridgeid
-```
-
-```sh
-export HUE_BRIDGE_ID=<that ID>
+export HUE_BRIDGE_ID=$(curl -sk "https://$HUE_BRIDGE_ADDRESS/api/0/config" | jq -r .bridgeid)
 ```
 
 To use the same certificate with curl instead of `-k`, and to check its
@@ -282,7 +280,7 @@ needed.
 |---|---|---|
 | `bridge_address` | `HUE_BRIDGE_ADDRESS` | Host or `host:port` |
 | `application_key` | `HUE_APPLICATION_KEY` | Sensitive |
-| `bridge_id` | `HUE_BRIDGE_ID` | Recommended. The certificate must be issued to this ID |
+| `bridge_id` | `HUE_BRIDGE_ID` | Recommended, as the environment variable. The certificate must be issued to this ID |
 | `ca_cert_pem` | | Replaces the built-in Hue root CAs. Normally unset |
 | `insecure_skip_verify` | `HUE_INSECURE_SKIP_VERIFY` | Defaults to `false` |
 
