@@ -1,0 +1,4 @@
+# Made-up Hue bridge IDs that may appear in this repository, one per line,
+# lower case. Never add a real bridge's ID here.
+001788fffe0a1b2c
+ecb5fafffe000000

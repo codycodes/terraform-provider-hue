@@ -1,0 +1,16 @@
+# Backstop for commits made without the hooks: no real Hue bridge IDs.
+name: Bridge ID check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: scripts/check-bridge-ids.sh
+      - run: scripts/check-bridge-ids.sh --history
