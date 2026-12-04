@@ -1,0 +1,30 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## Behaviour
+
+- **Read-back check.** After every write the provider reads the light again. If the bulb did not take the preset, which happens with some older and third-party bulbs, the apply fails with "Light did not accept the preset".
+- **Clamped brightness.** Some bulbs store a higher brightness than requested, for example raising `0` to their minimum dim level. The apply succeeds with a warning, `brightness` keeps the configured value, and `effective_brightness` records what the bulb stores. This does not cause a diff on the next plan.
+- **Drift.** A change made in the Hue app shows up in the next plan and is reverted by the next apply.
+- **Destroy.** A light always has a power-on behaviour, so destroying this resource resets the light to the `safety` preset rather than removing anything.
+- **Removed lights.** If a light disappears from the bridge, it is dropped from state and the next plan proposes to create it again.
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+Import uses the light ID, which `hue_lights` lists:
+
+{{ codefile "shell" .ImportFile }}
