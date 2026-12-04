@@ -10,8 +10,10 @@ the behaviour you want and Terraform makes the bridge match it.
 
 New to provider development? Read [LEARNING.md](LEARNING.md) alongside the code.
 
-> **Status:** every test runs against an in-memory fake bridge
-> (`internal/huetest`). The provider has not yet been run against a physical
+> [!WARNING]
+> **Experimental.** Every test runs against an in-memory fake bridge
+> (`internal/huetest`). [Back up your settings](#2-back-up-your-current-settings-before-connecting-terraform)
+> before using it on real lights. The provider has not yet been run against a physical
 > Hue Bridge. The fake follows the API notes in the original spec, including
 > two behaviours that are assumptions until confirmed on hardware: bulbs
 > clamping a custom brightness, and bulbs silently ignoring a preset.
@@ -199,11 +201,61 @@ export HUE_APPLICATION_KEY=<username>
 ```
 
 Step-by-step pairing, including storing the key in the macOS keychain, is in
-[docs/index.md](docs/index.md#getting-an-application-key). Before your first
-apply, also [back up the current settings](docs/index.md#backing-up-and-restoring-power-on-settings):
-`terraform destroy` resets lights to `safety`, not to what they were before.
+[docs/index.md](docs/index.md#getting-an-application-key).
 
-### 2. Decide how to trust the bridge's certificate
+### 2. Back up your current settings before connecting Terraform
+
+> [!WARNING]
+> This provider is experimental. It has only been tested against a simulated
+> bridge, not real bulbs. Back up your lights' power-on settings before the
+> first `terraform plan`, just to be safe. `terraform destroy` resets lights to
+> the `safety` preset, not to what they were before, so the backup is your
+> way back.
+
+<details>
+<summary><strong>Back up and restore commands</strong></summary>
+
+With `HUE_BRIDGE_ADDRESS` and `HUE_APPLICATION_KEY` set from step 1. Getting a
+key and taking a backup only read from the bridge; neither changes a light.
+
+Save every light's current settings:
+
+```sh
+mkdir -p hue-backups
+curl -sk -H "hue-application-key: $HUE_APPLICATION_KEY" \
+  "https://$HUE_BRIDGE_ADDRESS/clip/v2/resource/light" \
+  > "hue-backups/lights-$(date +%Y-%m-%d).json"
+```
+
+Check the backup lists each light with its preset:
+
+```sh
+jq -r '.data[] | [.metadata.name, (.powerup.preset // "no power-on support")] | @tsv' \
+  hue-backups/lights-*.json
+```
+
+Restore it later, about five lights per second (change the date to your
+backup's):
+
+```sh
+jq -c '.data[] | select(.powerup != null) | {id, powerup: (.powerup | del(.configured))}' \
+  hue-backups/lights-2026-12-04.json |
+while read -r row; do
+  curl -sk -X PUT -H "hue-application-key: $HUE_APPLICATION_KEY" \
+    -d "$(echo "$row" | jq -c '{powerup}')" \
+    "https://$HUE_BRIDGE_ADDRESS/clip/v2/resource/light/$(echo "$row" | jq -r .id)"
+  echo
+  sleep 0.2
+done
+```
+
+Each light should answer with an empty `errors` list. More detail, including
+what happens if Terraform still manages a restored light, is in
+[docs/index.md](docs/index.md#backing-up-and-restoring-power-on-settings).
+
+</details>
+
+### 3. Decide how to trust the bridge's certificate
 
 The bridge serves HTTPS with a certificate that no public CA signed, issued to
 its bridge ID instead of its IP. Pick one:
@@ -235,7 +287,7 @@ its bridge ID instead of its IP. Pick one:
 | `ca_cert_pem` | | CA to trust for the bridge |
 | `insecure_skip_verify` | `HUE_INSECURE_SKIP_VERIFY` | Defaults to `false` |
 
-### 3. Build and point Terraform at your build
+### 4. Build and point Terraform at your build
 
 The provider is not on the Terraform Registry, so tell Terraform to use your
 local binary. Requires Go 1.25 or newer and Terraform 1.0 or newer.

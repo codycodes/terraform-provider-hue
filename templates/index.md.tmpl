@@ -15,6 +15,8 @@ The Hue provider manages what Philips Hue lights do when mains power comes back,
 | [`hue_rooms`](data-sources/rooms.md) | Data source | List rooms and the lights in each |
 | [`hue_zones`](data-sources/zones.md) | Data source | List zones and the lights in each |
 
+!> **Experimental provider.** It has only been tested against a simulated bridge, not real bulbs. Before connecting Terraform to your bridge, [back up your lights' power-on settings](#backing-up-and-restoring-power-on-settings), just to be safe.
+
 Terraform refers to lights by ID. To work by name, read `hue_lights`, `hue_rooms` or `hue_zones` and filter on `name`, as the examples on each page show.
 
 ## Example usage
@@ -75,7 +77,12 @@ The bridge only answers requests that carry an application key, which it hands o
 
 ## Backing up and restoring power-on settings
 
+!> Do this before connecting Terraform to your bridge. This provider is experimental, and a backup is the only way to return lights to the settings they had before Terraform.
+
 Before Terraform changes anything, save the bridge's current light data. Destroying a `hue_light_powerup` resets the light to `safety`, not to its setting from before Terraform, so this backup is the way back. It records each light's complete power-on setting, including custom on/off and brightness, and contains no application key.
+
+<details>
+<summary><strong>Back up and restore commands</strong></summary>
 
 With `HUE_BRIDGE_ADDRESS` and `HUE_APPLICATION_KEY` set:
 
@@ -108,6 +115,8 @@ done
 ```
 
 Each light should answer with an empty `errors` list. If a restored light is also managed by Terraform, the next plan shows the difference as drift; remove the resource from configuration, or run `terraform state rm` on it, if the backup should win.
+
+</details>
 
 ## Trusting the bridge certificate
 
