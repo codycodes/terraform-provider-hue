@@ -1,0 +1,10 @@
+# Weekly pull requests that keep Go dependencies and the Go version current.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-dependencies:
+        patterns: ["*"]

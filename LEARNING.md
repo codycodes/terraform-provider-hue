@@ -5,7 +5,7 @@ explains the ideas, then points at the exact place in this code where each one
 shows up. Read it with the source open.
 
 Versions used here: Terraform 1.17, `terraform-plugin-framework` 1.19,
-`terraform-plugin-testing` 1.16, Go 1.25.
+`terraform-plugin-testing` 1.16, Go 1.27.
 
 ## 1. What a provider is
 

@@ -289,7 +289,8 @@ needed.
 ### 4. Build and point Terraform at your build
 
 The provider is not on the Terraform Registry, so tell Terraform to use your
-local binary. Requires Go 1.25 or newer and Terraform 1.0 or newer.
+local binary. Requires Go 1.21 or newer, which downloads the Go 1.27.4 toolchain
+that `go.mod` asks for on first build, and Terraform 1.0 or newer.
 
 ```sh
 make install          # installs to $(go env GOBIN), or ~/go/bin
