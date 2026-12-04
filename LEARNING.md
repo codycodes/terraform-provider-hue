@@ -273,8 +273,11 @@ the reference docs.
 You add the parts a schema cannot know:
 
 - **Examples:** `examples/resources/<name>/resource.tf`,
-  `examples/data-sources/<name>/data-source.tf`, `examples/provider/provider.tf`,
-  and `import.sh`. They are found by file name, with no configuration.
+  `examples/data-sources/<name>/data-source.tf`, and optionally
+  `examples/provider/provider.tf` and `examples/resources/<name>/import.sh`.
+  They are found by file name, with no configuration. This repository writes
+  the provider and import snippets into its templates instead, which works
+  just as well.
 - **Templates (optional):** a `.md.tmpl` in `templates/` replaces the default
   layout for one page. This repository uses one for the provider index and
   one for `hue_light_powerup` to add a "Behaviour" section.

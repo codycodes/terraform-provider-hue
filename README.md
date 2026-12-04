@@ -162,7 +162,7 @@ provider as a child process and sends it requests. The code has three layers:
 | `internal/hue/` | Plain HTTP client for the bridge. Knows nothing about Terraform |
 | `internal/huetest/` | Fake bridge used by the tests |
 | `docs/` | Generated reference pages. Do not edit by hand |
-| `templates/`, `examples/provider`, `examples/resources`, `examples/data-sources` | Inputs for the generated docs |
+| `templates/`, `examples/resources`, `examples/data-sources` | Inputs for the generated docs |
 | `tools/fakebridge/` | Runs the fake bridge so you can try the provider by hand |
 | `examples/` | Ready-to-run configurations |
 
