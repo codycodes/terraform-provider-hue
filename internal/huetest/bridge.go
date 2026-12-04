@@ -9,6 +9,7 @@ package huetest
 import (
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -202,11 +203,21 @@ func (b *Bridge) handle(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, []*hue.Light{light}, "")
 	case http.MethodPut:
+		raw, err := io.ReadAll(r.Body)
 		var body struct {
 			Powerup *hue.Powerup `json:"powerup"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Powerup == nil {
+		if err != nil || json.Unmarshal(raw, &body) != nil || body.Powerup == nil {
 			writeJSON(w, http.StatusBadRequest, nil, "invalid body")
+			return
+		}
+		// Like a real bridge, reject fields the API reports but does not accept.
+		var fields struct {
+			Powerup map[string]json.RawMessage `json:"powerup"`
+		}
+		_ = json.Unmarshal(raw, &fields)
+		if _, ok := fields.Powerup["configured"]; ok {
+			writeJSON(w, http.StatusBadRequest, nil, "attribute (.powerup.configured) cannot be written for resource")
 			return
 		}
 		if light.Powerup == nil {

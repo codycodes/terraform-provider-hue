@@ -178,7 +178,7 @@ func (r *lightPowerupResource) Update(ctx context.Context, req resource.UpdateRe
 // the bulb actually took it. Create and Update are the same call on the bridge.
 func (r *lightPowerupResource) apply(ctx context.Context, plan *lightPowerupModel, diags *diag.Diagnostics) {
 	id := plan.LightID.ValueString()
-	want := hue.Powerup{Preset: plan.Preset.ValueString(), Configured: true}
+	want := hue.Powerup{Preset: plan.Preset.ValueString()}
 	if want.Preset == hue.PresetCustom {
 		want.On = &hue.PowerupOn{Mode: hue.ModePrevious}
 		if !plan.On.IsNull() {
@@ -292,7 +292,7 @@ func (r *lightPowerupResource) Delete(ctx context.Context, req resource.DeleteRe
 	}
 	id := state.LightID.ValueString()
 
-	err := r.client.SetPowerup(ctx, id, hue.Powerup{Preset: hue.PresetSafety, Configured: true})
+	err := r.client.SetPowerup(ctx, id, hue.Powerup{Preset: hue.PresetSafety})
 	// A light that no longer exists is already as deleted as it can be.
 	if err != nil && !errors.Is(err, hue.ErrNotFound) {
 		resp.Diagnostics.AddError("Unable to reset power-on behaviour", fmt.Sprintf("Light %s: %s", id, err))

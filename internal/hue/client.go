@@ -89,7 +89,7 @@ type GroupMetadata struct {
 // Powerup is the power-on (power recovery) behaviour of a light.
 type Powerup struct {
 	Preset     string          `json:"preset"`
-	Configured bool            `json:"configured"`
+	Configured bool            `json:"configured"` // read-only; set by the bridge
 	On         *PowerupOn      `json:"on,omitempty"`
 	Dimming    *PowerupDimming `json:"dimming,omitempty"`
 }
@@ -278,11 +278,20 @@ func (c *Client) GetLight(ctx context.Context, id string) (*Light, error) {
 	return &lights[0], nil
 }
 
-// SetPowerup writes the power-up behaviour of a light. The bridge accepts
-// writes that a bulb later ignores or adjusts, so callers should GetLight
-// afterwards and compare.
+// powerupWrite is the writable part of Powerup. The bridge sets "configured"
+// itself and rejects a request that includes it.
+type powerupWrite struct {
+	Preset  string          `json:"preset"`
+	On      *PowerupOn      `json:"on,omitempty"`
+	Dimming *PowerupDimming `json:"dimming,omitempty"`
+}
+
+// SetPowerup writes the power-up behaviour of a light. p.Configured is not
+// sent. The bridge accepts writes that a bulb later ignores or adjusts, so
+// callers should GetLight afterwards and compare.
 func (c *Client) SetPowerup(ctx context.Context, id string, p Powerup) error {
-	body, err := json.Marshal(map[string]Powerup{"powerup": p})
+	w := powerupWrite{Preset: p.Preset, On: p.On, Dimming: p.Dimming}
+	body, err := json.Marshal(map[string]powerupWrite{"powerup": w})
 	if err != nil {
 		return err
 	}
