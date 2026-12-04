@@ -120,22 +120,67 @@ Each light should answer with an empty `errors` list. If a restored light is als
 
 ## Trusting the bridge certificate
 
-The bridge serves HTTPS with a certificate that is signed by the Hue root CA rather than a public CA, and issued to the bridge ID rather than its IP address. Choose one of:
+The bridge serves HTTPS with a certificate from Signify's own root CAs rather than a public CA, issued to the bridge ID rather than its IP address. The provider has both Hue root CAs built in, so verification works with no certificate setup:
 
-- **Verify the certificate (recommended).** Set `ca_cert_pem` to the Hue root CA certificate from the Hue developer documentation, and `bridge_id` to the ID that `https://discovery.meethue.com` reports.
-- **Skip verification.** Set `insecure_skip_verify = true` or `HUE_INSECURE_SKIP_VERIFY=true`. This is simpler, but anyone able to intercept traffic on your network could read the application key.
+| Root CA | Used by | SHA-256 fingerprint |
+|---|---|---|
+| `C=NL, O=Philips Hue, CN=root-bridge` | Bridges from 2017 on | `F0:BD:8E:65:09:E8:2F:77:4D:63:BC:00:9D:53:88:C9:69:FE:3D:CF:7D:6D:54:1D:63:51:B7:2B:89:8D:8A:CF` |
+| `C=NL, O=Signify Hue, CN=Hue Root CA 01` | Bridges updated from 2025 on | `D8:B8:94:48:B2:AF:8E:16:76:18:5A:C0:72:19:EE:9D:CB:C8:F0:1C:12:2A:02:6A:2A:4B:7B:5C:FE:03:28:B8` |
+
+Both are in [`certs/hue-root-ca.pem`](https://github.com/codycodes/terraform-provider-hue/blob/main/certs/hue-root-ca.pem), with where they came from. Signify publishes them in its [HTTPS guidance for Hue developers](https://developers.meethue.com/develop/application-design-guidance/using-https/), which needs a free developer account.
+
+### Set the bridge ID
+
+Without `bridge_id`, the provider checks only that the certificate comes from a Hue root, so any Hue bridge on the network would be accepted. With it, the certificate must belong to your bridge. Find the ID at `https://discovery.meethue.com`, or ask the bridge, which answers this without a key:
+
+```shell
+curl -sk "https://<bridge-ip>/api/0/config" | jq -r .bridgeid
+```
+
+Then set `bridge_id`, or `HUE_BRIDGE_ID`. Upper or lower case both work.
 
 ```terraform
-# Settings can come from environment variables instead:
+# The provider trusts the Hue root CAs out of the box. Setting bridge_id also
+# checks that the certificate belongs to your bridge.
+# Each setting can come from an environment variable instead:
 # HUE_BRIDGE_ADDRESS, HUE_APPLICATION_KEY, HUE_BRIDGE_ID, HUE_INSECURE_SKIP_VERIFY.
 provider "hue" {
   bridge_address = "192.168.1.20"
-  bridge_id      = "ecb5fafffe123456"
-  ca_cert_pem    = file("${path.module}/hue-root-ca.pem")
+  bridge_id      = "001788fffe0a1b2c"
 
   # Keep the key out of the configuration; set HUE_APPLICATION_KEY instead.
 }
 ```
+
+### Use the certificate with curl
+
+Download the bundle and check its fingerprints against the table above:
+
+```shell
+curl -fsSLo hue-root-ca.pem \
+  https://raw.githubusercontent.com/codycodes/terraform-provider-hue/main/certs/hue-root-ca.pem
+openssl crl2pkcs7 -nocrl -certfile hue-root-ca.pem | openssl pkcs7 -print_certs -noout
+openssl x509 -in hue-root-ca.pem -noout -fingerprint -sha256
+```
+
+The last command shows the first certificate's fingerprint only.
+
+curl checks the certificate against the host name in the URL, so call the bridge by its ID, in lower case, and use `--resolve` to tell curl the IP address. This replaces `-k` in every command on this page:
+
+```shell
+export HUE_BRIDGE_ID=001788fffe0a1b2c
+curl --cacert hue-root-ca.pem \
+  --resolve "$HUE_BRIDGE_ID:443:$HUE_BRIDGE_ADDRESS" \
+  -H "hue-application-key: $HUE_APPLICATION_KEY" \
+  "https://$HUE_BRIDGE_ID/clip/v2/resource/light"
+```
+
+A certificate error here means the bridge, or something pretending to be it, did not present a certificate for that ID from a Hue root.
+
+### Other options
+
+- **`ca_cert_pem`** replaces the built-in roots, for example `ca_cert_pem = file("${path.module}/hue-root-ca.pem")`. Only needed if Signify adds a new root before the provider does.
+- **`insecure_skip_verify = true`** turns verification off. Anyone able to intercept traffic on your network could then read the application key, so prefer `bridge_id`.
 
 ## Running with HCP Terraform
 
@@ -148,6 +193,6 @@ HCP Terraform's own runners cannot reach a bridge on a home network. Use a works
 
 - `application_key` (String, Sensitive) Hue application key (the `username` returned when pairing). Can also be set with the `HUE_APPLICATION_KEY` environment variable.
 - `bridge_address` (String) IP address or hostname of the Hue Bridge, optionally with a port. Can also be set with the `HUE_BRIDGE_ADDRESS` environment variable.
-- `bridge_id` (String) Bridge ID, used as the name expected in the bridge's TLS certificate. Hue bridges are issued a certificate for their ID, not their IP address. Can also be set with `HUE_BRIDGE_ID`.
-- `ca_cert_pem` (String) PEM encoded CA certificate to trust for the bridge, normally the Signify root CA from the Hue developer documentation.
-- `insecure_skip_verify` (Boolean) Skip TLS certificate verification. Defaults to `false`. Can also be enabled with `HUE_INSECURE_SKIP_VERIFY=true`.
+- `bridge_id` (String) Bridge ID, for example `001788fffe0a1b2c`. When set, the bridge's TLS certificate must have been issued to this ID, which proves Terraform reached your bridge and not another device. Recommended. Can also be set with `HUE_BRIDGE_ID`.
+- `ca_cert_pem` (String) PEM encoded CA certificates to trust instead of the Hue root CAs built into the provider. Normally left unset.
+- `insecure_skip_verify` (Boolean) Skip TLS certificate verification. Defaults to `false`. Rarely needed, because the provider already trusts the Hue root CAs. Can also be enabled with `HUE_INSECURE_SKIP_VERIFY=true`.

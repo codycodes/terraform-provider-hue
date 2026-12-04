@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/codycodes/terraform-provider-hue/certs"
 )
 
 // Power-up presets understood by the bridge.
@@ -116,10 +118,13 @@ type Config struct {
 	Address string
 	// ApplicationKey is sent in the hue-application-key header.
 	ApplicationKey string
-	// CACertPEM, if set, is the only CA trusted for the bridge certificate.
+	// CACertPEM replaces the CAs trusted for the bridge certificate. When
+	// empty, the Hue root CAs embedded in this provider are used.
 	CACertPEM string
-	// BridgeID, if set, is the name expected in the bridge certificate. Hue
-	// bridge certificates are issued to the bridge ID, not to its IP address.
+	// BridgeID, if set, must match the bridge certificate. Hue bridge
+	// certificates are issued to the bridge ID, not to its IP address. When
+	// empty, the certificate must still chain to a trusted CA, but which
+	// bridge answered is not checked.
 	BridgeID string
 	// InsecureSkipVerify disables TLS certificate verification.
 	InsecureSkipVerify bool
@@ -157,20 +162,25 @@ func NewClient(cfg Config) (*Client, error) {
 
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.InsecureSkipVerify {
-		// The caller explicitly opted out of verification. Without this (or
-		// CACertPEM) a real bridge cannot be reached, because its certificate
-		// is not signed by a public CA.
+		// The caller explicitly opted out of verification.
 		tlsCfg.InsecureSkipVerify = true
-	}
-	if cfg.CACertPEM != "" {
+	} else {
+		roots := cfg.CACertPEM
+		if roots == "" {
+			roots = certs.HueRootCAs
+		}
 		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(cfg.CACertPEM)) {
+		if !pool.AppendCertsFromPEM([]byte(roots)) {
 			return nil, errors.New("CA certificate contains no valid PEM certificate")
 		}
-		tlsCfg.RootCAs = pool
-	}
-	if cfg.BridgeID != "" {
-		tlsCfg.ServerName = strings.ToLower(cfg.BridgeID)
+		// Go's built-in check compares the certificate with the host dialled,
+		// an IP address here, and ignores the Common Name, which is where Hue
+		// bridges put their ID. So the built-in check is switched off and
+		// verifyBridge does the equivalent checks itself.
+		tlsCfg.InsecureSkipVerify = true
+		tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			return verifyBridge(cs, pool, cfg.BridgeID)
+		}
 	}
 
 	rps := cfg.RequestsPerSecond
@@ -187,6 +197,32 @@ func NewClient(cfg Config) (*Client, error) {
 		},
 		interval: time.Duration(float64(time.Second) / rps),
 	}, nil
+}
+
+// verifyBridge checks that the bridge's certificate chains to a trusted root
+// and, when bridgeID is set, that it was issued to that bridge.
+func verifyBridge(cs tls.ConnectionState, roots *x509.CertPool, bridgeID string) error {
+	if len(cs.PeerCertificates) == 0 {
+		return errors.New("bridge presented no certificate")
+	}
+	leaf := cs.PeerCertificates[0]
+	intermediates := x509.NewCertPool()
+	for _, cert := range cs.PeerCertificates[1:] {
+		intermediates.AddCert(cert)
+	}
+	_, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates})
+	if err != nil {
+		return fmt.Errorf("bridge certificate is not signed by a trusted Hue CA: %w", err)
+	}
+	if bridgeID == "" {
+		return nil
+	}
+	// Newer certificates may list the ID as a DNS name; older ones only in
+	// the Common Name. IDs are hex, so compare without regard to case.
+	if leaf.VerifyHostname(strings.ToLower(bridgeID)) == nil || strings.EqualFold(leaf.Subject.CommonName, bridgeID) {
+		return nil
+	}
+	return fmt.Errorf("bridge certificate was issued to %q, not to bridge ID %q", leaf.Subject.CommonName, bridgeID)
 }
 
 // ListLights returns every light known to the bridge.

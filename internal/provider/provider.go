@@ -60,15 +60,15 @@ func (p *hueProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 			},
 			"bridge_id": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Bridge ID, used as the name expected in the bridge's TLS certificate. Hue bridges are issued a certificate for their ID, not their IP address. Can also be set with `HUE_BRIDGE_ID`.",
+				MarkdownDescription: "Bridge ID, for example `001788fffe0a1b2c`. When set, the bridge's TLS certificate must have been issued to this ID, which proves Terraform reached your bridge and not another device. Recommended. Can also be set with `HUE_BRIDGE_ID`.",
 			},
 			"ca_cert_pem": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "PEM encoded CA certificate to trust for the bridge, normally the Signify root CA from the Hue developer documentation.",
+				MarkdownDescription: "PEM encoded CA certificates to trust instead of the Hue root CAs built into the provider. Normally left unset.",
 			},
 			"insecure_skip_verify": schema.BoolAttribute{
 				Optional:            true,
-				MarkdownDescription: "Skip TLS certificate verification. Defaults to `false`. Can also be enabled with `HUE_INSECURE_SKIP_VERIFY=true`.",
+				MarkdownDescription: "Skip TLS certificate verification. Defaults to `false`. Rarely needed, because the provider already trusts the Hue root CAs. Can also be enabled with `HUE_INSECURE_SKIP_VERIFY=true`.",
 			},
 		},
 	}

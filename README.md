@@ -255,27 +255,26 @@ what happens if Terraform still manages a restored light, is in
 
 </details>
 
-### 3. Decide how to trust the bridge's certificate
+### 3. Set the bridge ID so the certificate is checked
 
-The bridge serves HTTPS with a certificate that no public CA signed, issued to
-its bridge ID instead of its IP. Pick one:
+The bridge's HTTPS certificate comes from Signify's own root CAs and is issued
+to the bridge ID, not its IP. Both Hue root CAs are built into the provider
+([`certs/hue-root-ca.pem`](certs/hue-root-ca.pem)), so verification works with
+no certificate files. Add the bridge ID so the provider also checks it reached
+*your* bridge:
 
-- **Verify it (recommended).** Download the Hue root CA certificate from the
-  Hue developer documentation and set:
+```sh
+curl -sk "https://$HUE_BRIDGE_ADDRESS/api/0/config" | jq -r .bridgeid
+```
 
-  ```hcl
-  provider "hue" {
-    bridge_id   = "ecb5fafffe123456" # from discovery.meethue.com
-    ca_cert_pem = file("${path.module}/hue-root-ca.pem")
-  }
-  ```
+```sh
+export HUE_BRIDGE_ID=<that ID>
+```
 
-- **Skip verification.** Simple, and common on a home network, but anyone on
-  the LAN who can intercept the connection could read your application key.
-
-  ```sh
-  export HUE_INSECURE_SKIP_VERIFY=true
-  ```
+To use the same certificate with curl instead of `-k`, and to check its
+fingerprints, see [Trusting the bridge certificate](docs/index.md#trusting-the-bridge-certificate).
+`HUE_INSECURE_SKIP_VERIFY=true` still turns verification off, but is no longer
+needed.
 
 ### Provider arguments
 
@@ -283,8 +282,8 @@ its bridge ID instead of its IP. Pick one:
 |---|---|---|
 | `bridge_address` | `HUE_BRIDGE_ADDRESS` | Host or `host:port` |
 | `application_key` | `HUE_APPLICATION_KEY` | Sensitive |
-| `bridge_id` | `HUE_BRIDGE_ID` | Name expected in the TLS certificate |
-| `ca_cert_pem` | | CA to trust for the bridge |
+| `bridge_id` | `HUE_BRIDGE_ID` | Recommended. The certificate must be issued to this ID |
+| `ca_cert_pem` | | Replaces the built-in Hue root CAs. Normally unset |
 | `insecure_skip_verify` | `HUE_INSECURE_SKIP_VERIFY` | Defaults to `false` |
 
 ### 4. Build and point Terraform at your build
