@@ -11,12 +11,13 @@ the behaviour you want and Terraform makes the bridge match it.
 New to provider development? Read [LEARNING.md](LEARNING.md) alongside the code.
 
 > [!WARNING]
-> **Experimental.** Every test runs against an in-memory fake bridge
+> **Experimental.** The provider has been tested on a real Hue Bridge and
+> validated with some lights, including the `custom` preset, but not with every
+> light type or model. The automated tests run against an in-memory fake bridge
 > (`internal/huetest`). [Back up your settings](#2-back-up-your-current-settings-before-connecting-terraform)
-> before using it on real lights. The provider has not yet been run against a physical
-> Hue Bridge. The fake follows the API notes in the original spec, including
-> two behaviours that are assumptions until confirmed on hardware: bulbs
-> clamping a custom brightness, and bulbs silently ignoring a preset.
+> before using it on your lights. Two behaviours the fake models are still
+> unconfirmed on hardware: bulbs clamping a custom brightness, and bulbs
+> silently ignoring a preset.
 
 ## Why manage Hue lights with Terraform?
 
@@ -206,8 +207,8 @@ Step-by-step pairing, including storing the key in the macOS keychain, is in
 ### 2. Back up your current settings before connecting Terraform
 
 > [!WARNING]
-> This provider is experimental. It has only been tested against a simulated
-> bridge, not real bulbs. Back up your lights' power-on settings before the
+> This provider is experimental. It has been validated on a real bridge with
+> some lights, but not with every light type. Back up your lights' power-on settings before the
 > first `terraform plan`, just to be safe. `terraform destroy` resets lights to
 > the `safety` preset, not to what they were before, so the backup is your
 > way back.
@@ -426,4 +427,7 @@ name `hue` already fits.
   temperature are not (see the exercises in [LEARNING.md](LEARNING.md)).
 - A failed apply can leave a light changed. The error tells you which light,
   and the next `terraform apply` retries it.
+- Tested on a real bridge with some lights, not with every light type or
+  model. If a light behaves differently, the error names it; please open an
+  issue with the bridge's response.
 - No automatic bridge discovery or pairing. Both are one-time manual steps above.

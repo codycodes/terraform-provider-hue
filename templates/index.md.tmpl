@@ -15,7 +15,7 @@ The Hue provider manages what Philips Hue lights do when mains power comes back,
 | [`hue_rooms`](data-sources/rooms.md) | Data source | List rooms and the lights in each |
 | [`hue_zones`](data-sources/zones.md) | Data source | List zones and the lights in each |
 
-!> **Experimental provider.** It has only been tested against a simulated bridge, not real bulbs. Before connecting Terraform to your bridge, [back up your lights' power-on settings](#backing-up-and-restoring-power-on-settings), just to be safe.
+!> **Experimental provider.** It has been tested on a real Hue Bridge and validated with some lights, including the `custom` preset, but not with every light type or model. Before connecting Terraform to your bridge, [back up your lights' power-on settings](#backing-up-and-restoring-power-on-settings), just to be safe.
 
 Terraform refers to lights by ID. To work by name, read `hue_lights`, `hue_rooms` or `hue_zones` and filter on `name`, as the examples on each page show.
 
