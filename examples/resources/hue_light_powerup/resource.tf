@@ -12,6 +12,23 @@ resource "hue_light_powerup" "hallway" {
   brightness = 100
 }
 
+# Come back on dimmed, in warm white (366 mirek is about 2700 K).
+resource "hue_light_powerup" "nightstand" {
+  light_id                = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091"
+  preset                  = "custom"
+  on                      = true
+  brightness              = 30
+  color_temperature_mirek = 366
+}
+
+# Come back on in red, on a full-colour light.
+resource "hue_light_powerup" "porch" {
+  light_id = "5e6f7081-92a3-44b5-8c6d-7e8f90a1b2c3"
+  preset   = "custom"
+  on       = true
+  color_xy = { x = 0.675, y = 0.322 }
+}
+
 # Every light in one room, found by the room's name.
 data "hue_rooms" "all" {}
 

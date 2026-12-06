@@ -115,10 +115,13 @@ Zones work the same way through `hue_zones`, and can overlap.
 | `safety` | Bridge default: warm white at full brightness |
 | `powerfail` | Restores the state at the moment power was lost |
 | `last_on_state` | Restores the last state in which the light was on |
-| `custom` | Uses `on` and `brightness` below |
+| `custom` | Uses `on`, `brightness` and a colour below |
 
 With `custom`, `on` (bool) and `brightness` (0 to 100) are both optional.
-Leaving one out means "keep whatever it was before the power cut".
+Leaving one out means "keep whatever it was before the power cut". The same
+goes for colour: set at most one of `color_temperature_mirek` (white, 153 cool
+to 500 warm, within the light's own range) or `color_xy` (full-colour lights
+only). The provider checks what the light supports before writing.
 
 ```hcl
 resource "hue_light_powerup" "desk" {
@@ -423,8 +426,9 @@ name `hue` already fits.
 
 ## Known limits
 
-- Only `on` and `brightness` are configurable for `custom`. Colour and colour
-  temperature are not (see the exercises in [LEARNING.md](LEARNING.md)).
+- Colour (`color_temperature_mirek`, `color_xy`) for `custom` is tested only
+  against the fake bridge. How real bulbs round or clamp xy and out-of-gamut
+  colours is unconfirmed.
 - A failed apply can leave a light changed. The error tells you which light,
   and the next `terraform apply` retries it.
 - Tested on a real bridge with some lights, not with every light type or

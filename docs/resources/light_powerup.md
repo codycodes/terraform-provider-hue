@@ -29,6 +29,23 @@ resource "hue_light_powerup" "hallway" {
   brightness = 100
 }
 
+# Come back on dimmed, in warm white (366 mirek is about 2700 K).
+resource "hue_light_powerup" "nightstand" {
+  light_id                = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091"
+  preset                  = "custom"
+  on                      = true
+  brightness              = 30
+  color_temperature_mirek = 366
+}
+
+# Come back on in red, on a full-colour light.
+resource "hue_light_powerup" "porch" {
+  light_id = "5e6f7081-92a3-44b5-8c6d-7e8f90a1b2c3"
+  preset   = "custom"
+  on       = true
+  color_xy = { x = 0.675, y = 0.322 }
+}
+
 # Every light in one room, found by the room's name.
 data "hue_rooms" "all" {}
 
@@ -58,16 +75,26 @@ resource "hue_light_powerup" "bedroom" {
 ### Required
 
 - `light_id` (String) ID of the light resource on the bridge. Use the `hue_lights` data source to find it.
-- `preset` (String) Power-on preset. `safety` is the bridge default (warm white, full brightness), `powerfail` restores the state at the moment power was lost, `last_on_state` restores the last state in which the light was on, and `custom` uses `on` and `brightness`.
+- `preset` (String) Power-on preset. `safety` is the bridge default (warm white, full brightness), `powerfail` restores the state at the moment power was lost, `last_on_state` restores the last state in which the light was on, and `custom` uses `on`, `brightness`, and `color_temperature_mirek` or `color_xy`.
 
 ### Optional
 
 - `brightness` (Number) With the `custom` preset, the brightness in percent from 0 to 100. When unset, the light keeps its previous brightness.
+- `color_temperature_mirek` (Number) With the `custom` preset, the white colour temperature in mirek (1,000,000 / kelvin): 153 is cool daylight (about 6500 K), 500 is warm candlelight (2000 K). Each light supports a narrower range; the provider checks it before writing. Conflicts with `color_xy`. When neither is set, the light keeps its previous colour.
+- `color_xy` (Attributes) With the `custom` preset, a colour as a CIE 1931 xy point, for lights with full colour. Conflicts with `color_temperature_mirek`. (see [below for nested schema](#nestedatt--color_xy))
 - `on` (Boolean) With the `custom` preset, whether the light turns on (`true`) or stays off (`false`). When unset, the light keeps its previous on/off state.
 
 ### Read-Only
 
 - `effective_brightness` (Number) The brightness the bridge reports after applying `brightness`. It differs when the bulb clamps the value, for example to its minimum dim level.
+
+<a id="nestedatt--color_xy"></a>
+### Nested Schema for `color_xy`
+
+Required:
+
+- `x` (Number) x coordinate, 0 to 1.
+- `y` (Number) y coordinate, 0 to 1.
 
 ## Import
 

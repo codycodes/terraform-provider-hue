@@ -331,7 +331,8 @@ In rough order of difficulty. Each teaches one concept.
 2. **Add a `hue_light` data source** that looks up one light by name and
    errors if zero or several match, replacing the `one([for ...])` pattern.
    *Teaches: data sources with arguments.*
-3. **Add `color_temperature_mirek`** for the `custom` preset. The body is
+3. **Add `color_temperature_mirek`** for the `custom` preset (now done: see
+   `planColor` in the resource for one way to do it). The body is
    `"color": {"mode": "color_temperature", "color_temperature": {"mirek": 366}}`.
    Extend the fake bridge first, write a failing acceptance test, then the
    code. *Teaches: the full change workflow.*
