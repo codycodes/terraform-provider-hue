@@ -30,6 +30,14 @@ type FakeLight struct {
 	// MinDimLevel, if positive, is the lowest power-up brightness the bulb
 	// stores. Lower requests are clamped up to it.
 	MinDimLevel float64
+	// ColorTemperature gives the bulb tunable white, with a mirek range of
+	// MirekMin to MirekMax (153 to 454, as on most Hue bulbs, when zero).
+	// Power-up colour temperatures outside the range are clamped to it.
+	ColorTemperature   bool
+	MirekMin, MirekMax int
+	// Color gives the bulb full colour. Without it, the bridge rejects a
+	// power-up colour in "color" mode.
+	Color bool
 	// IgnoredPresets are accepted by the bridge with HTTP 200 but not applied.
 	IgnoredPresets []string
 	// Room is the name of the room the light's device is in, if any.
@@ -93,6 +101,22 @@ func (b *Bridge) AddLight(spec FakeLight) {
 	if spec.MinDimLevel > 0 {
 		m := spec.MinDimLevel
 		l.Dimming.MinDimLevel = &m
+	}
+	if spec.ColorTemperature {
+		if spec.MirekMin == 0 {
+			spec.MirekMin = 153
+		}
+		if spec.MirekMax == 0 {
+			spec.MirekMax = 454
+		}
+		mirek := 366
+		l.ColorTemperature = &hue.LightColorTemperature{
+			Mirek:       &mirek,
+			MirekSchema: hue.MirekSchema{MirekMinimum: spec.MirekMin, MirekMaximum: spec.MirekMax},
+		}
+	}
+	if spec.Color {
+		l.Color = &hue.LightColor{XY: hue.XY{X: 0.4573, Y: 0.41}}
 	}
 	if !spec.NoPowerup {
 		l.Powerup = &hue.Powerup{Preset: hue.PresetSafety, Configured: true}
@@ -224,6 +248,10 @@ func (b *Bridge) handle(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, nil, "device (light) has no powerup feature")
 			return
 		}
+		if msg := colorError(light, body.Powerup.Color); msg != "" {
+			writeJSON(w, http.StatusBadRequest, nil, msg)
+			return
+		}
 		b.writes++
 		b.apply(light, body.Powerup)
 		writeJSON(w, http.StatusOK, []map[string]string{{"rid": id, "rtype": "light"}}, "")
@@ -276,12 +304,42 @@ func (b *Bridge) apply(light *hue.Light, want *hue.Powerup) {
 	next := clone(want)
 	next.Configured = true
 	if next.Preset != hue.PresetCustom {
-		next.On, next.Dimming = nil, nil
+		next.On, next.Dimming, next.Color = nil, nil, nil
+	}
+	if c := next.Color; c != nil && c.ColorTemperature != nil {
+		m := &c.ColorTemperature.Mirek
+		*m = min(max(*m, spec.MirekMin), spec.MirekMax)
 	}
 	if d := next.Dimming; d != nil && d.Dimming != nil && d.Dimming.Brightness < spec.MinDimLevel {
 		d.Dimming.Brightness = spec.MinDimLevel
 	}
 	light.Powerup = next
+}
+
+// colorError returns why the bridge would reject a power-up colour for this
+// light, or "" if it accepts it. The messages are modelled on the bridge's
+// and are unconfirmed on hardware.
+func colorError(light *hue.Light, c *hue.PowerupColor) string {
+	if c == nil {
+		return ""
+	}
+	if !light.SupportsColor() {
+		return "device (light) has no color feature"
+	}
+	switch c.Mode {
+	case hue.ModePrevious:
+	case hue.ModeColorTemperature:
+		if light.ColorTemperature == nil || c.ColorTemperature == nil {
+			return "invalid value for .powerup.color.color_temperature"
+		}
+	case hue.ModeColor:
+		if light.Color == nil || c.Color == nil {
+			return "invalid value for .powerup.color.color"
+		}
+	default:
+		return "invalid value for .powerup.color.mode"
+	}
+	return ""
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any, errDescription string) {

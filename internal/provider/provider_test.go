@@ -505,3 +505,170 @@ resource "hue_light_powerup" "living_room" {
 		}},
 	})
 }
+
+func TestAccLightPowerup_color(t *testing.T) {
+	b := huetest.NewBridge(huetest.FakeLight{ID: "light-1", Name: "Desk", ColorTemperature: true, Color: true})
+	defer b.Close()
+
+	config := func(color string) string {
+		return providerConfig(b) + `
+resource "hue_light_powerup" "test" {
+  light_id = "light-1"
+  preset   = "custom"
+  on       = true
+` + color + `
+}`
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: config(`color_temperature_mirek = 366`),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue(addr, tfjsonpath.New("color_temperature_mirek"), knownvalue.Int64Exact(366)),
+					statecheck.ExpectKnownValue(addr, tfjsonpath.New("color_xy"), knownvalue.Null()),
+					bridgeCheck(func() error {
+						c := b.Powerup("light-1").Color
+						if c == nil || c.Mode != hue.ModeColorTemperature || c.ColorTemperature.Mirek != 366 {
+							return fmt.Errorf("bridge has unexpected colour: %+v", c)
+						}
+						return nil
+					}),
+				},
+			},
+			{
+				ResourceName:                         addr,
+				ImportState:                          true,
+				ImportStateId:                        "light-1",
+				ImportStateVerify:                    true,
+				ImportStateVerifyIdentifierAttribute: "light_id",
+			},
+			{ // Switch to a full colour.
+				Config: config(`color_xy = { x = 0.675, y = 0.322 }`),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue(addr, tfjsonpath.New("color_temperature_mirek"), knownvalue.Null()),
+					statecheck.ExpectKnownValue(addr, tfjsonpath.New("color_xy").AtMapKey("x"), knownvalue.Float64Exact(0.675)),
+					bridgeCheck(func() error {
+						c := b.Powerup("light-1").Color
+						if c == nil || c.Mode != hue.ModeColor || c.Color.XY != (hue.XY{X: 0.675, Y: 0.322}) {
+							return fmt.Errorf("bridge has unexpected colour: %+v", c)
+						}
+						return nil
+					}),
+				},
+			},
+			{ // The bridge rounding xy is not drift.
+				PreConfig: func() {
+					p := b.Powerup("light-1")
+					p.Color.Color.XY = hue.XY{X: 0.6751, Y: 0.3219}
+					b.SetPowerup("light-1", *p)
+				},
+				Config: config(`color_xy = { x = 0.675, y = 0.322 }`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{ // Someone picks another colour in the Hue app.
+				PreConfig: func() {
+					p := b.Powerup("light-1")
+					p.Color.Color.XY = hue.XY{X: 0.2, Y: 0.2}
+					b.SetPowerup("light-1", *p)
+				},
+				Config: config(`color_xy = { x = 0.675, y = 0.322 }`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
+				},
+			},
+			{ // Unsetting the colour keeps the previous one.
+				Config: config(``),
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectKnownValue(addr, tfjsonpath.New("color_xy"), knownvalue.Null()),
+					bridgeCheck(func() error {
+						if c := b.Powerup("light-1").Color; c == nil || c.Mode != hue.ModePrevious {
+							return fmt.Errorf("bridge has unexpected colour: %+v", c)
+						}
+						return nil
+					}),
+				},
+			},
+		},
+	})
+}
+
+func TestAccLightPowerup_colorUnsupported(t *testing.T) {
+	b := huetest.NewBridge(
+		huetest.FakeLight{ID: "white", Name: "White bulb"},
+		huetest.FakeLight{ID: "ambiance", Name: "Ambiance", ColorTemperature: true},
+	)
+	defer b.Close()
+
+	config := func(id, color string) string {
+		return providerConfig(b) + fmt.Sprintf(`
+resource "hue_light_powerup" "test" {
+  light_id = %q
+  preset   = "custom"
+  %s
+}`, id, color)
+	}
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{Config: config("white", `color_temperature_mirek = 300`), ExpectError: regexp.MustCompile(`Light has no colour temperature`)},
+			{Config: config("ambiance", `color_xy = { x = 0.5, y = 0.4 }`), ExpectError: regexp.MustCompile(`Light has no colour`)},
+			{Config: config("ambiance", `color_temperature_mirek = 480`), ExpectError: regexp.MustCompile(`supports 153 to 454 mirek, not 480`)},
+			{ // A white-only bulb on the custom preset gets no colour object.
+				Config: config("white", ``),
+				Check: func(*terraform.State) error {
+					if c := b.Powerup("white").Color; c != nil {
+						return fmt.Errorf("white bulb was sent a colour: %+v", c)
+					}
+					return nil
+				},
+			},
+		},
+	})
+}
+
+func TestAccLightPowerup_colorValidation(t *testing.T) {
+	b := huetest.NewBridge(huetest.FakeLight{ID: "light-1", Name: "Desk", ColorTemperature: true, Color: true})
+	defer b.Close()
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: providerConfig(b) + `
+resource "hue_light_powerup" "test" {
+  light_id                = "light-1"
+  preset                  = "safety"
+  color_temperature_mirek = 300
+}`,
+				ExpectError: regexp.MustCompile(`Attribute requires the custom preset`),
+			},
+			{
+				Config: providerConfig(b) + `
+resource "hue_light_powerup" "test" {
+  light_id                = "light-1"
+  preset                  = "custom"
+  color_temperature_mirek = 300
+  color_xy                = { x = 0.5, y = 0.4 }
+}`,
+				ExpectError: regexp.MustCompile(`Invalid Attribute Combination`),
+			},
+			{
+				Config: providerConfig(b) + `
+resource "hue_light_powerup" "test" {
+  light_id = "light-1"
+  preset   = "custom"
+  color_xy = { x = 1.5, y = 0.4 }
+}`,
+				ExpectError: regexp.MustCompile(`Invalid Attribute Value`),
+			},
+		},
+	})
+	if b.Writes() != 0 {
+		t.Fatalf("invalid configurations caused %d writes to the bridge", b.Writes())
+	}
+}

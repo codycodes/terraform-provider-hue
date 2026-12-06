@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/float64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -47,7 +51,17 @@ type lightPowerupModel struct {
 	On                  types.Bool    `tfsdk:"on"`
 	Brightness          types.Float64 `tfsdk:"brightness"`
 	EffectiveBrightness types.Float64 `tfsdk:"effective_brightness"`
+	ColorTemperature    types.Int64   `tfsdk:"color_temperature_mirek"`
+	ColorXY             types.Object  `tfsdk:"color_xy"`
 }
+
+// colorXYAttrTypes is the shape of the color_xy object.
+var colorXYAttrTypes = map[string]attr.Type{"x": types.Float64Type, "y": types.Float64Type}
+
+// xyTolerance is how far the bridge's x or y may be from the configured value
+// and still count as the same colour. Bridges are thought to store xy with
+// four decimals; this is unconfirmed on hardware.
+const xyTolerance = 0.0005
 
 func (r *lightPowerupResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_light_powerup"
@@ -70,7 +84,7 @@ func (r *lightPowerupResource) Schema(_ context.Context, _ resource.SchemaReques
 				Required: true,
 				MarkdownDescription: "Power-on preset. `safety` is the bridge default (warm white, full brightness), " +
 					"`powerfail` restores the state at the moment power was lost, `last_on_state` restores the last state " +
-					"in which the light was on, and `custom` uses `on` and `brightness`.",
+					"in which the light was on, and `custom` uses `on`, `brightness`, and `color_temperature_mirek` or `color_xy`.",
 				Validators: []validator.String{stringvalidator.OneOf(hue.Presets...)},
 			},
 			"on": schema.BoolAttribute{
@@ -85,6 +99,26 @@ func (r *lightPowerupResource) Schema(_ context.Context, _ resource.SchemaReques
 			"effective_brightness": schema.Float64Attribute{
 				Computed:            true,
 				MarkdownDescription: "The brightness the bridge reports after applying `brightness`. It differs when the bulb clamps the value, for example to its minimum dim level.",
+			},
+			"color_temperature_mirek": schema.Int64Attribute{
+				Optional: true,
+				MarkdownDescription: "With the `custom` preset, the white colour temperature in mirek (1,000,000 / kelvin): 153 is cool daylight (about 6500 K), " +
+					"500 is warm candlelight (2000 K). Each light supports a narrower range; the provider checks it before writing. " +
+					"Conflicts with `color_xy`. When neither is set, the light keeps its previous colour.",
+				Validators: []validator.Int64{
+					int64validator.Between(153, 500),
+					int64validator.ConflictsWith(path.MatchRoot("color_xy")),
+				},
+			},
+			"color_xy": schema.SingleNestedAttribute{
+				Optional: true,
+				MarkdownDescription: "With the `custom` preset, a colour as a CIE 1931 xy point, for lights with full colour. " +
+					"Conflicts with `color_temperature_mirek`.",
+				Attributes: map[string]schema.Attribute{
+					"x": schema.Float64Attribute{Required: true, MarkdownDescription: "x coordinate, 0 to 1.", Validators: []validator.Float64{float64validator.Between(0, 1)}},
+					"y": schema.Float64Attribute{Required: true, MarkdownDescription: "y coordinate, 0 to 1.", Validators: []validator.Float64{float64validator.Between(0, 1)}},
+				},
+				Validators: []validator.Object{objectvalidator.ConflictsWith(path.MatchRoot("color_temperature_mirek"))},
 			},
 		},
 	}
@@ -121,6 +155,12 @@ func (r *lightPowerupResource) ValidateConfig(ctx context.Context, req resource.
 	}
 	if !config.Brightness.IsNull() {
 		resp.Diagnostics.AddAttributeError(path.Root("brightness"), "Attribute requires the custom preset", detail)
+	}
+	if !config.ColorTemperature.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("color_temperature_mirek"), "Attribute requires the custom preset", detail)
+	}
+	if !config.ColorXY.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("color_xy"), "Attribute requires the custom preset", detail)
 	}
 }
 
@@ -188,6 +228,11 @@ func (r *lightPowerupResource) apply(ctx context.Context, plan *lightPowerupMode
 		if !plan.Brightness.IsNull() {
 			want.Dimming = &hue.PowerupDimming{Mode: hue.ModeDimming, Dimming: &hue.DimmingState{Brightness: plan.Brightness.ValueFloat64()}}
 		}
+		color, ok := r.planColor(ctx, plan, diags)
+		if !ok {
+			return
+		}
+		want.Color = color
 	}
 
 	tflog.Debug(ctx, "writing light power-up behaviour", map[string]any{"light_id": id, "preset": want.Preset})
@@ -220,6 +265,12 @@ func (r *lightPowerupResource) apply(ctx context.Context, plan *lightPowerupMode
 	if gotOn := readOn(got); !gotOn.Equal(plan.On) {
 		diags.AddAttributeError(path.Root("on"), "Light did not accept the on setting",
 			fmt.Sprintf("Light %q (%s) was asked for on = %s but reports %s.", name, id, plan.On, gotOn))
+		return
+	}
+	if gotMirek, gotXY := readColor(got); !gotMirek.Equal(plan.ColorTemperature) || !xyClose(gotXY, plan.ColorXY) {
+		diags.AddError("Light did not accept the colour setting",
+			fmt.Sprintf("Light %q (%s) was asked for color_temperature_mirek = %s, color_xy = %s but reports %s, %s.",
+				name, id, plan.ColorTemperature, plan.ColorXY, gotMirek, gotXY))
 		return
 	}
 	gotBrightness := readBrightness(got)
@@ -269,9 +320,16 @@ func (r *lightPowerupResource) Read(ctx context.Context, req resource.ReadReques
 	state.Preset = types.StringValue(light.Powerup.Preset)
 	remote := types.Float64Null()
 	state.On = types.BoolNull()
+	mirek, xy := types.Int64Null(), types.ObjectNull(colorXYAttrTypes)
 	if light.Powerup.Preset == hue.PresetCustom {
 		state.On = readOn(light.Powerup)
 		remote = readBrightness(light.Powerup)
+		mirek, xy = readColor(light.Powerup)
+	}
+	state.ColorTemperature = mirek
+	// Keep the configured xy when the bridge only rounded it.
+	if !xyClose(xy, state.ColorXY) {
+		state.ColorXY = xy
 	}
 	// If the bridge still reports the value seen after the last apply, the
 	// configured brightness stands, even if the bulb clamped it. Anything else
@@ -321,4 +379,89 @@ func readBrightness(p *hue.Powerup) types.Float64 {
 		return types.Float64Value(p.Dimming.Dimming.Brightness)
 	}
 	return types.Float64Null()
+}
+
+// planColor builds the colour part of a custom power-up config. It reads the
+// light first: a light without colour features must not be sent a "color"
+// object at all, and a colour temperature must be inside the light's range.
+// ok is false when diags holds an error.
+func (r *lightPowerupResource) planColor(ctx context.Context, plan *lightPowerupModel, diags *diag.Diagnostics) (_ *hue.PowerupColor, ok bool) {
+	id := plan.LightID.ValueString()
+	light, err := r.client.GetLight(ctx, id)
+	if err != nil {
+		diags.AddError("Unable to read light", fmt.Sprintf("Light %s: %s", id, err))
+		return nil, false
+	}
+	name := light.Metadata.Name
+
+	switch {
+	case !plan.ColorTemperature.IsNull():
+		ct := light.ColorTemperature
+		if ct == nil {
+			diags.AddAttributeError(path.Root("color_temperature_mirek"), "Light has no colour temperature",
+				fmt.Sprintf("Light %q (%s) does not support tunable white.", name, id))
+			return nil, false
+		}
+		m := int(plan.ColorTemperature.ValueInt64())
+		if lo, hi := ct.MirekSchema.MirekMinimum, ct.MirekSchema.MirekMaximum; m < lo || m > hi {
+			diags.AddAttributeError(path.Root("color_temperature_mirek"), "Colour temperature out of range for this light",
+				fmt.Sprintf("Light %q (%s) supports %d to %d mirek, not %d.", name, id, lo, hi, m))
+			return nil, false
+		}
+		return &hue.PowerupColor{Mode: hue.ModeColorTemperature, ColorTemperature: &hue.ColorTemperatureState{Mirek: m}}, true
+
+	case !plan.ColorXY.IsNull():
+		if light.Color == nil {
+			diags.AddAttributeError(path.Root("color_xy"), "Light has no colour",
+				fmt.Sprintf("Light %q (%s) cannot show colours. White-ambiance bulbs take color_temperature_mirek instead.", name, id))
+			return nil, false
+		}
+		attrs := plan.ColorXY.Attributes()
+		x, y := attrs["x"].(types.Float64).ValueFloat64(), attrs["y"].(types.Float64).ValueFloat64()
+		// TODO: check the point is inside the light's gamut (light.color.gamut)
+		// once real bulbs show whether the bridge clamps or rejects it.
+		return &hue.PowerupColor{Mode: hue.ModeColor, Color: &hue.ColorState{XY: hue.XY{X: x, Y: y}}}, true
+
+	case light.SupportsColor():
+		// Keep the previous colour, and overwrite any colour set earlier.
+		return &hue.PowerupColor{Mode: hue.ModePrevious}, true
+	}
+	// White-only bulb: send no colour object.
+	return nil, true
+}
+
+// readColor returns the explicit colour of a custom power-up config: at most
+// one of the two is non-null.
+func readColor(p *hue.Powerup) (types.Int64, types.Object) {
+	mirek, xy := types.Int64Null(), types.ObjectNull(colorXYAttrTypes)
+	c := p.Color
+	if c == nil {
+		return mirek, xy
+	}
+	switch {
+	case c.Mode == hue.ModeColorTemperature && c.ColorTemperature != nil:
+		mirek = types.Int64Value(int64(c.ColorTemperature.Mirek))
+	case c.Mode == hue.ModeColor && c.Color != nil:
+		xy = types.ObjectValueMust(colorXYAttrTypes, map[string]attr.Value{
+			"x": types.Float64Value(c.Color.XY.X),
+			"y": types.Float64Value(c.Color.XY.Y),
+		})
+	}
+	return mirek, xy
+}
+
+// xyClose reports whether two color_xy values are both null or within
+// xyTolerance of each other.
+func xyClose(a, b types.Object) bool {
+	if a.IsNull() || b.IsNull() {
+		return a.IsNull() == b.IsNull()
+	}
+	for _, k := range []string{"x", "y"} {
+		av := a.Attributes()[k].(types.Float64).ValueFloat64()
+		bv := b.Attributes()[k].(types.Float64).ValueFloat64()
+		if math.Abs(av-bv) > xyTolerance {
+			return false
+		}
+	}
+	return true
 }

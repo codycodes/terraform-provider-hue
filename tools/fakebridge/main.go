@@ -13,8 +13,8 @@ import (
 
 func main() {
 	b := huetest.NewBridge(
-		huetest.FakeLight{ID: "11111111-aaaa-4000-8000-000000000001", Name: "Desk lamp", Room: "Office", Zones: []string{"Upstairs"}},
-		huetest.FakeLight{ID: "11111111-aaaa-4000-8000-000000000002", Name: "Hallway", MinDimLevel: 2, Room: "Hallway", Zones: []string{"Upstairs"}},
+		huetest.FakeLight{ID: "11111111-aaaa-4000-8000-000000000001", Name: "Desk lamp", ColorTemperature: true, Color: true, Room: "Office", Zones: []string{"Upstairs"}},
+		huetest.FakeLight{ID: "11111111-aaaa-4000-8000-000000000002", Name: "Hallway", MinDimLevel: 2, ColorTemperature: true, Room: "Hallway", Zones: []string{"Upstairs"}},
 		huetest.FakeLight{ID: "11111111-aaaa-4000-8000-000000000003", Name: "Third party bulb", IgnoredPresets: []string{hue.PresetLastOnState}, Room: "Office"},
 		huetest.FakeLight{ID: "11111111-aaaa-4000-8000-000000000004", Name: "Old bulb", NoPowerup: true},
 	)

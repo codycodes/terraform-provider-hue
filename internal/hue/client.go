@@ -40,6 +40,9 @@ const (
 	ModeOn       = "on"
 	ModeDimming  = "dimming"
 	ModePrevious = "previous"
+	// Modes of PowerupColor. ModePrevious also applies.
+	ModeColorTemperature = "color_temperature"
+	ModeColor            = "color"
 )
 
 // ErrNotFound is returned when the bridge does not know the requested light.
@@ -53,6 +56,10 @@ type Light struct {
 	// lights, so this is how a light is matched to its room.
 	Owner   *ResourceRef  `json:"owner,omitempty"`
 	Dimming *LightDimming `json:"dimming,omitempty"`
+	// Color is nil for lights that cannot show colours.
+	Color *LightColor `json:"color,omitempty"`
+	// ColorTemperature is nil for lights without tunable white.
+	ColorTemperature *LightColorTemperature `json:"color_temperature,omitempty"`
 	// Powerup is nil for lights that have no power-up support at all
 	// (commonly older or third-party Zigbee bulbs).
 	Powerup *Powerup `json:"powerup,omitempty"`
@@ -65,6 +72,34 @@ type LightMetadata struct {
 type LightDimming struct {
 	Brightness  float64  `json:"brightness"`
 	MinDimLevel *float64 `json:"min_dim_level,omitempty"`
+}
+
+// SupportsColor reports whether a light has any colour feature, and so
+// whether its power-up configuration takes a "color" object.
+func (l *Light) SupportsColor() bool { return l.Color != nil || l.ColorTemperature != nil }
+
+type LightColor struct {
+	XY XY `json:"xy"`
+}
+
+type LightColorTemperature struct {
+	// Mirek is nil when the light currently shows a colour outside the
+	// white range.
+	Mirek       *int        `json:"mirek"`
+	MirekSchema MirekSchema `json:"mirek_schema"`
+}
+
+// MirekSchema is the colour temperature range a light supports. Lower mirek
+// is cooler: 153 is about 6500 K, 500 is 2000 K.
+type MirekSchema struct {
+	MirekMinimum int `json:"mirek_minimum"`
+	MirekMaximum int `json:"mirek_maximum"`
+}
+
+// XY is a point in the CIE 1931 colour space. Both values are 0 to 1.
+type XY struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 // ResourceRef points at another bridge resource.
@@ -92,6 +127,7 @@ type Powerup struct {
 	Configured bool            `json:"configured"` // read-only; set by the bridge
 	On         *PowerupOn      `json:"on,omitempty"`
 	Dimming    *PowerupDimming `json:"dimming,omitempty"`
+	Color      *PowerupColor   `json:"color,omitempty"`
 }
 
 type PowerupOn struct {
@@ -110,6 +146,23 @@ type PowerupDimming struct {
 
 type DimmingState struct {
 	Brightness float64 `json:"brightness"`
+}
+
+// PowerupColor is the colour part of a custom power-up configuration. Mode is
+// ModeColorTemperature (set ColorTemperature), ModeColor (set Color) or
+// ModePrevious.
+type PowerupColor struct {
+	Mode             string                 `json:"mode"`
+	ColorTemperature *ColorTemperatureState `json:"color_temperature,omitempty"`
+	Color            *ColorState            `json:"color,omitempty"`
+}
+
+type ColorTemperatureState struct {
+	Mirek int `json:"mirek"`
+}
+
+type ColorState struct {
+	XY XY `json:"xy"`
 }
 
 // Config holds everything needed to talk to one bridge.
@@ -284,13 +337,14 @@ type powerupWrite struct {
 	Preset  string          `json:"preset"`
 	On      *PowerupOn      `json:"on,omitempty"`
 	Dimming *PowerupDimming `json:"dimming,omitempty"`
+	Color   *PowerupColor   `json:"color,omitempty"`
 }
 
 // SetPowerup writes the power-up behaviour of a light. p.Configured is not
 // sent. The bridge accepts writes that a bulb later ignores or adjusts, so
 // callers should GetLight afterwards and compare.
 func (c *Client) SetPowerup(ctx context.Context, id string, p Powerup) error {
-	w := powerupWrite{Preset: p.Preset, On: p.On, Dimming: p.Dimming}
+	w := powerupWrite{Preset: p.Preset, On: p.On, Dimming: p.Dimming, Color: p.Color}
 	body, err := json.Marshal(map[string]powerupWrite{"powerup": w})
 	if err != nil {
 		return err
